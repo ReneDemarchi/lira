@@ -3,17 +3,17 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.views import PasswordChangeView
 from django.contrib.messages.views import SuccessMessageMixin
-from django.core.exceptions import ValidationError
-from django.http import HttpResponseBadRequest
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 from django.urls import reverse_lazy
 
 from .forms import (
-    AdicionarMembroForm, EtiquetaForm, ExcluirProjetoForm, ProjetoForm, TarefaForm, UsuarioCreationForm,
+    AdicionarMembroForm, ComentarioForm, EtiquetaForm, ExcluirProjetoForm, ProjetoForm, TarefaForm, UsuarioCreationForm,
 )
-from .models import Etiqueta, Participacao, Tarefa
-from .permissoes import exigir, pode_gerenciar_projeto, pode_gerenciar_tarefas
+from .models import Participacao, Tarefa
+from .permissoes import exigir, pode_gerenciar_projeto, pode_gerenciar_tarefas, pode_mudar_estado
 
 
 def home(request):
@@ -42,8 +42,7 @@ def projeto_novo(request):
     form = ProjetoForm(request.POST or None)
     if form.is_valid():
         projeto = form.save()
-        projeto.participacoes.create(usuario=request.user, papel=Participacao.Papel.ADMIN)
-        Etiqueta.objects.bulk_create(Etiqueta(projeto=projeto, nome=n) for n in Etiqueta.PADRAO)
+        projeto.iniciar(request.user)
         messages.success(request, 'Projeto criado.')
         return redirect('projeto', projeto.pk)
     return render(request, 'core/projeto_form.html', {'form': form})
@@ -53,7 +52,9 @@ def projeto_detalhe(request, pk, form_membro=None):
     projeto, papel = exigir(request.user, pk)
     participacoes = projeto.participacoes.select_related('usuario').order_by('usuario__first_name')
     colunas = {valor: (nome, []) for valor, nome in Tarefa.Estado.choices}  # RN08: uma coluna por Estado
-    for t in projeto.tarefas.select_related('responsavel').prefetch_related('etiquetas'):
+    for ordem, t in enumerate(projeto.tarefas.select_related('responsavel').prefetch_related('etiquetas')):
+        t.ordem = ordem  # posição na ordenação padrão, para o Board reinserir o card no lugar certo
+        t.pode_mover = pode_mudar_estado(papel, t, request.user)
         colunas[t.estado][1].append(t)
     return render(request, 'core/projeto.html', {
         'projeto': projeto, 'participacoes': participacoes,
@@ -171,9 +172,46 @@ def etiquetas(request, pk):
     })
 
 
-def tarefa_detalhe(request, pk, tarefa_pk):
+def tarefa_detalhe(request, pk, tarefa_pk, form_comentario=None):
+    projeto, papel = exigir(request.user, pk)
+    tarefa = get_object_or_404(projeto.tarefas.select_related('responsavel'), pk=tarefa_pk)
+    return render(request, 'core/tarefa.html', {
+        'projeto': projeto, 'tarefa': tarefa,
+        'pode_gerenciar_tarefas': pode_gerenciar_tarefas(papel),
+        'pode_mudar_estado': pode_mudar_estado(papel, tarefa, request.user),
+        'estados': Tarefa.Estado.choices,
+        'comentarios': tarefa.comentarios.select_related('autor'),
+        'form_comentario': form_comentario or ComentarioForm(),
+    })
+
+
+@require_POST
+def tarefa_estado(request, pk, tarefa_pk):
+    """RF09/RF14: muda o Estado pela tela da Tarefa (form) ou arrastando no Board (fetch, responde JSON)."""
     projeto, papel = exigir(request.user, pk)
     tarefa = get_object_or_404(projeto.tarefas, pk=tarefa_pk)
-    return render(request, 'core/tarefa.html', {
-        'projeto': projeto, 'tarefa': tarefa, 'pode_gerenciar_tarefas': pode_gerenciar_tarefas(papel),
-    })
+    if not pode_mudar_estado(papel, tarefa, request.user):
+        raise PermissionDenied
+    try:
+        tarefa.mudar_estado(request.POST.get('estado'))
+    except ValidationError as e:
+        return HttpResponseBadRequest(e.messages[0])
+    if request.headers.get('Accept') == 'application/json':
+        return JsonResponse({'estado': tarefa.estado, 'atrasada': tarefa.atrasada})
+    messages.success(request, f'Tarefa movida para "{tarefa.get_estado_display()}".')
+    return redirect('tarefa', pk, tarefa_pk)
+
+
+@require_POST
+def comentario_novo(request, pk, tarefa_pk):
+    """RF10: qualquer membro do Projeto comenta."""
+    projeto, _ = exigir(request.user, pk)
+    tarefa = get_object_or_404(projeto.tarefas, pk=tarefa_pk)
+    form = ComentarioForm(request.POST)
+    if not form.is_valid():
+        return tarefa_detalhe(request, pk, tarefa_pk, form_comentario=form)
+    form.instance.tarefa = tarefa
+    form.instance.autor = request.user
+    form.save()
+    messages.success(request, 'Comentário publicado.')
+    return redirect('tarefa', pk, tarefa_pk)

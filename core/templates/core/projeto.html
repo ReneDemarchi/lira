@@ -2,6 +2,11 @@
 {% load bs %}
 {% block title %}{{ projeto.nome }} · LIRA{% endblock %}
 {% block content %}
+<style>
+  .arrastavel { cursor: grab; }
+  .arrastavel.arrastando { opacity: .5; }
+  .coluna.alvo { outline: 2px dashed var(--bs-primary); outline-offset: -2px; }
+</style>
 <div class="d-flex justify-content-between align-items-start mb-3">
   <div>
     <h1 class="h3 mb-1">{{ projeto.nome }}</h1>
@@ -24,27 +29,29 @@
     </div>
   {% endif %}
 </div>
-<div class="row g-3 mb-4">
+<p class="small text-body-secondary mb-2">Arraste um card para outra coluna para mudar o Estado.</p>
+<div class="row g-3 mb-4" id="board">{% csrf_token %}
   {% for valor, nome, tarefas in colunas %}
     <section class="col-md-4">
-      <div class="bg-secondary-subtle rounded p-2 h-100">
-        <h3 class="h6 px-1 d-flex justify-content-between">{{ nome }} <span class="badge text-bg-secondary">{{ tarefas|length }}</span></h3>
+      <div class="coluna bg-secondary-subtle rounded p-2 h-100" data-estado="{{ valor }}">
+        <h3 class="h6 px-1 d-flex justify-content-between">{{ nome }} <span class="badge text-bg-secondary contador">{{ tarefas|length }}</span></h3>
+        <p class="vazio text-body-secondary small px-1 mb-0{% if tarefas %} d-none{% endif %}">Nenhuma tarefa.</p>
         {% for t in tarefas %}
-          <article class="card mb-2{% if t.atrasada %} border-danger{% endif %}">
+          <article class="card mb-2{% if t.atrasada %} border-danger{% endif %}{% if t.pode_mover %} arrastavel{% endif %}"
+                   data-ordem="{{ t.ordem }}"
+                   {% if t.pode_mover %}draggable="true" data-url="{% url 'tarefa_estado' projeto.pk t.pk %}"{% endif %}>
             <div class="card-body p-2">
-              <a class="fw-semibold d-block mb-1" href="{% url 'tarefa' projeto.pk t.pk %}">{{ t.titulo }}</a>
+              <a class="fw-semibold d-block mb-1" href="{% url 'tarefa' projeto.pk t.pk %}" draggable="false">{{ t.titulo }}</a>
               <div class="d-flex flex-wrap gap-1 mb-1">
                 <span class="badge {% if t.prioridade >= 4 %}text-bg-danger{% elif t.prioridade == 3 %}text-bg-warning{% else %}text-bg-light border{% endif %}">{{ t.get_prioridade_display }}</span>
                 {% for e in t.etiquetas.all %}<span class="badge text-bg-light border">{{ e }}</span>{% endfor %}
-                {% if t.atrasada %}<span class="badge text-bg-danger">Atrasada</span>{% endif %}
+                <span class="badge text-bg-danger atrasada{% if not t.atrasada %} d-none{% endif %}">Atrasada</span>
               </div>
               <small class="text-body-secondary d-block">
                 {{ t.responsavel|default:"Sem responsável" }}{% if t.data_limite %} · até {{ t.data_limite|date:"d/m" }}{% endif %}
               </small>
             </div>
           </article>
-        {% empty %}
-          <p class="text-body-secondary small px-1 mb-0">Nenhuma tarefa.</p>
         {% endfor %}
       </div>
     </section>
@@ -86,4 +93,60 @@
     <div class="col-sm-3"><button class="btn btn-primary w-100">Adicionar membro</button></div>
   </form>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+// RF14: arrastar um card entre colunas muda o Estado da Tarefa (POST em tarefa_estado, resposta JSON).
+(() => {
+  const board = document.getElementById('board');
+  const csrf = board.querySelector('[name=csrfmiddlewaretoken]').value;
+  let card = null;
+
+  const atualizar = (coluna) => {
+    const n = coluna.querySelectorAll('article').length;
+    coluna.querySelector('.contador').textContent = n;
+    coluna.querySelector('.vazio').classList.toggle('d-none', n > 0);
+  };
+  const inserir = (coluna, c) => {
+    const ordem = +c.dataset.ordem;
+    const depois = [...coluna.querySelectorAll('article')].find(a => +a.dataset.ordem > ordem);
+    depois ? coluna.insertBefore(c, depois) : coluna.appendChild(c);
+  };
+
+  board.addEventListener('dragstart', e => {
+    card = e.target.closest('.arrastavel');
+    if (!card) return e.preventDefault();
+    card.classList.add('arrastando');
+    e.dataTransfer.effectAllowed = 'move';
+  });
+  board.addEventListener('dragend', () => card && card.classList.remove('arrastando'));
+  board.querySelectorAll('.coluna').forEach(coluna => {
+    coluna.addEventListener('dragover', e => { if (card) { e.preventDefault(); coluna.classList.add('alvo'); } });
+    coluna.addEventListener('dragleave', e => { if (!coluna.contains(e.relatedTarget)) coluna.classList.remove('alvo'); });
+    coluna.addEventListener('drop', async e => {
+      e.preventDefault();
+      coluna.classList.remove('alvo');
+      if (!card || card.closest('.coluna') === coluna) return;
+      const origem = card.closest('.coluna');
+      const c = card;
+      inserir(coluna, c); atualizar(coluna); atualizar(origem);  // otimista; desfaz se o servidor recusar
+      try {
+        const body = new FormData();
+        body.append('estado', coluna.dataset.estado);
+        const r = await fetch(c.dataset.url, {
+          method: 'POST', body, headers: {'X-CSRFToken': csrf, 'Accept': 'application/json'},
+        });
+        if (!r.ok) throw new Error(r.status === 400 ? await r.text() : `erro ${r.status}. Recarregue a página.`);
+        const { atrasada } = await r.json();
+        c.classList.toggle('border-danger', atrasada);
+        c.querySelector('.atrasada').classList.toggle('d-none', !atrasada);
+      } catch (err) {
+        inserir(origem, c); atualizar(coluna); atualizar(origem);
+        alert('Não foi possível mover a tarefa: ' + err.message);
+      }
+    });
+  });
+})();
+</script>
 {% endblock %}

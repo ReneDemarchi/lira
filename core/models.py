@@ -54,6 +54,11 @@ class Projeto(models.Model):
     def __str__(self):
         return self.nome
 
+    def iniciar(self, criador):
+        """Recém-criado: quem criou vira Administrador e o Projeto ganha as Etiquetas padrão."""
+        self.participacoes.create(usuario=criador, papel=Participacao.Papel.ADMIN)
+        Etiqueta.objects.bulk_create(Etiqueta(projeto=self, nome=n) for n in Etiqueta.PADRAO)
+
 
 class Participacao(models.Model):
     class Papel(models.TextChoices):
@@ -144,6 +149,13 @@ class Tarefa(models.Model):
             and self.data_limite < timezone.localdate()
             and self.estado != self.Estado.FEITO
         )
+
+    def mudar_estado(self, novo_estado):
+        """RF09/RF14: move a Tarefa para outra coluna do Board."""
+        if novo_estado not in self.Estado.values:
+            raise ValidationError('Estado inválido.')
+        self.estado = novo_estado
+        self.save(update_fields=['estado'])
 
     def clean(self):
         # RN02: só membros do Projeto podem ser Responsáveis.

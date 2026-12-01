@@ -1,0 +1,158 @@
+@startuml
+title LIRA — Diagrama de classes (atualizado com UC01, UC02 e UC03)
+!pragma layout smetana
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "core.models" {
+  class Usuario {
+    + email : EmailField {unique}
+    + first_name : str
+    + password : str
+    + __str__() : str
+    + clean()
+  }
+
+  class Projeto {
+    + nome : str
+    + descricao : str
+    + iniciar(criador : Usuario)
+    + delete()
+  }
+
+  class Participacao {
+    + papel : Papel = COLAB
+    + alterar_papel(novo_papel : Papel)
+    + remover()
+    - _travar_e_validar(novo_papel : Papel)
+  }
+
+  enum Papel {
+    ADMIN
+    COORD
+    COLAB
+  }
+
+  class Etiqueta {
+    + {static} PADRAO = [Epic, História, Bug, Issue]
+    + nome : str
+  }
+
+  class Tarefa {
+    + titulo : str
+    + descricao : str
+    + prioridade : Prioridade = MEDIA
+    + estado : Estado = A_FAZER
+    + data_limite : date [0..1]
+    + criada_em : datetime
+    + /atrasada : bool
+    + mudar_estado(novo_estado : Estado)
+    + clean()
+  }
+
+  enum Prioridade {
+    BAIXA = 1
+    MEDIA = 2
+    ALTA = 3
+    URGENTE = 4
+  }
+
+  enum Estado {
+    A_FAZER
+    FAZENDO
+    FEITO
+  }
+
+  class Comentario {
+    + texto : str
+    + criado_em : datetime
+  }
+}
+
+package "core.forms" {
+  class ProjetoForm <<ModelForm>> {
+    + is_valid() : bool
+    + save() : Projeto
+  }
+  class ExcluirProjetoForm <<Form>> {
+    + confirmacao : str
+    + clean_confirmacao() : str
+  }
+  class AdicionarMembroForm <<Form>> {
+    + email : str
+    + papel : Papel
+    + usuario : Usuario
+    + clean_email() : str
+    + save() : Participacao
+  }
+  class TarefaForm <<ModelForm>> {
+    + __init__(projeto, data, instance)
+    + is_valid() : bool
+    + save() : Tarefa
+  }
+  class EtiquetaForm <<ModelForm>> {
+    + clean_nome() : str
+  }
+  class ComentarioForm <<ModelForm>> {
+    + texto : str
+    + clean_texto() : str
+  }
+}
+
+package "core" {
+  class permissoes <<module>> {
+    + {static} papel(usuario, projeto) : Papel [0..1]
+    + {static} exigir(usuario, projeto_pk, regra) : (Projeto, Papel)
+    + {static} pode_gerenciar_projeto(p : Papel) : bool
+    + {static} pode_gerenciar_tarefas(p : Papel) : bool
+    + {static} pode_mudar_estado(p : Papel, tarefa, usuario) : bool
+  }
+
+  class views <<module>> {
+    + {static} projeto_novo(request)
+    + {static} projeto_detalhe(request, pk, form_membro)
+    + {static} projeto_editar(request, pk)
+    + {static} projeto_excluir(request, pk)
+    + {static} membro_adicionar(request, pk)
+    + {static} membro_papel(request, pk, participacao_pk)
+    + {static} membro_remover(request, pk, participacao_pk)
+    + {static} tarefa_form(request, pk, tarefa_pk)
+    + {static} tarefa_detalhe(request, pk, tarefa_pk)
+    + {static} tarefa_excluir(request, pk, tarefa_pk)
+    + {static} tarefa_estado(request, pk, tarefa_pk)
+    + {static} comentario_novo(request, pk, tarefa_pk)
+    + {static} etiquetas(request, pk)
+  }
+}
+
+Usuario "1" -- "0..*" Participacao
+Projeto "1" *-- "1..*" Participacao : participacoes
+Participacao ..> Papel
+Projeto "1" *-- "0..*" Etiqueta : etiquetas
+Projeto "1" *-- "0..*" Tarefa : tarefas
+Tarefa "0..*" -- "0..1" Usuario : responsavel
+Tarefa "0..*" -- "0..*" Etiqueta : etiquetas
+Tarefa ..> Prioridade
+Tarefa ..> Estado
+Tarefa "1" *-- "0..*" Comentario : comentarios
+Comentario "0..*" -- "1" Usuario : autor
+
+ProjetoForm ..> Projeto
+ExcluirProjetoForm --> "1" Projeto
+AdicionarMembroForm --> "1" Projeto
+AdicionarMembroForm ..> Participacao : <<create>>
+TarefaForm ..> Tarefa
+EtiquetaForm ..> Etiqueta
+ComentarioForm ..> Comentario
+
+views ..> permissoes
+views ..> ProjetoForm
+views ..> ExcluirProjetoForm
+views ..> AdicionarMembroForm
+views ..> TarefaForm
+views ..> EtiquetaForm
+views ..> ComentarioForm
+views ..> Projeto
+views ..> Participacao
+permissoes ..> Participacao
+@enduml

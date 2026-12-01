@@ -1,0 +1,67 @@
+@startuml
+title UC02 Gerenciar Membros — Diagrama de atividades
+
+|Administrador|
+start
+:Abrir o projeto;
+|Sistema|
+:Buscar Papel do usuário no projeto;
+if (Papel = Administrador?) then (não)
+  :Responder 404 (não membro) ou 403 (sem permissão);
+  stop
+else (sim)
+endif
+:Exibir lista de membros com ações;
+|Administrador|
+if (Ação?) then (adicionar)
+  |Administrador|
+  :Informar e-mail e Papel;
+  |Sistema|
+  if (Existe Usuário com o e-mail?) then (não)
+    :Mostrar "Nenhum usuário cadastrado com este e-mail";
+  elseif (Já é membro do projeto?) then (sim)
+    :Mostrar "Este usuário já é membro do projeto";
+  else (não)
+    :Criar Participação com o Papel escolhido;
+    :Mostrar "adicionado ao projeto";
+  endif
+elseif (Ação?) then (alterar papel)
+  |Administrador|
+  :Escolher novo Papel do membro;
+  |Sistema|
+  if (Papel válido?) then (não)
+    :Mostrar "Papel inválido";
+  else (sim)
+    :Travar o projeto (select_for_update);
+    if (Rebaixa o último Administrador?) then (sim)
+      :Mostrar "O projeto precisa ter ao menos um Administrador";
+    else (não)
+      :Salvar novo Papel;
+      :Mostrar "agora é <Papel>";
+    endif
+  endif
+else (remover)
+  |Administrador|
+  :Confirmar remoção do membro;
+  |Sistema|
+  :Travar o projeto (select_for_update);
+  if (Remove o último Administrador?) then (sim)
+    :Mostrar "O projeto precisa ter ao menos um Administrador";
+  else (não)
+    fork
+      :Deixar Tarefas do membro sem Responsável;
+    fork again
+      :Manter Comentários do membro;
+    end fork
+    :Excluir Participação;
+    if (Removeu a si mesmo?) then (sim)
+      :Exibir página inicial;
+      stop
+    else (não)
+    endif
+  endif
+endif
+|Sistema|
+:Exibir projeto atualizado;
+stop
+@enduml

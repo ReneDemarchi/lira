@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
-from .models import Etiqueta, Participacao, Projeto, Tarefa, Usuario
+from .models import Comentario, Etiqueta, Participacao, Projeto, Tarefa, Usuario
 
 
 class UsuarioCreationForm(UserCreationForm):
@@ -95,3 +95,17 @@ class EtiquetaForm(forms.ModelForm):
         if mesmas.exists():
             raise forms.ValidationError('Já existe uma etiqueta com este nome no projeto.')
         return nome
+
+
+class ComentarioForm(forms.ModelForm):
+    class Meta:
+        model = Comentario
+        fields = ['texto']
+        labels = {'texto': 'Novo comentário'}
+        widgets = {'texto': forms.Textarea(attrs={'rows': 3, 'placeholder': 'Escreva um comentário...'})}
+
+    def clean_texto(self):
+        texto = self.cleaned_data['texto'].strip()
+        if not texto:
+            raise forms.ValidationError('O comentário não pode ficar vazio.')
+        return texto

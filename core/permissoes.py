@@ -35,3 +35,8 @@ def pode_gerenciar_tarefas(p):
 
 def pode_gerenciar_projeto(p):
     return p == Papel.ADMIN
+
+
+def pode_mudar_estado(p, tarefa, usuario):
+    """RF09 e RN05: quem gerencia Tarefas, ou o Responsável da Tarefa (qualquer que seja o Papel)."""
+    return pode_gerenciar_tarefas(p) or tarefa.responsavel_id == usuario.pk

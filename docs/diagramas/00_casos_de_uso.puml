@@ -1,0 +1,33 @@
+@startuml
+title LIRA — Casos de uso: Projetos, Membros e Tarefas
+left to right direction
+skinparam packageStyle rectangle
+
+actor "Usuário" as U
+actor "Coordenador" as C
+actor "Administrador" as A
+C -|> U
+A -|> C
+
+rectangle LIRA {
+  usecase "UC01 Manter Projeto\n(criar, editar, excluir)" as UC01
+  usecase "UC02 Gerenciar Membros\n(adicionar, alterar papel, remover)" as UC02
+  usecase "UC03 Manter Tarefas\n(criar, editar, excluir)" as UC03
+  usecase "Verificar Papel no Projeto" as VP
+}
+
+U --> UC01
+A --> UC01
+A --> UC02
+C --> UC03
+UC01 ..> VP : <<include>>
+UC02 ..> VP : <<include>>
+UC03 ..> VP : <<include>>
+
+note right of A
+  Papel vale por Projeto (Participação).
+  Administrador ⊃ Coordenador ⊃ Usuário.
+  Qualquer Usuário cria Projeto;
+  só o Administrador edita ou exclui.
+end note
+@enduml

@@ -1,0 +1,45 @@
+@startuml
+title UC01 Manter Projeto — Diagrama de atividades
+
+|Usuário|
+start
+:Escolher operação no projeto;
+if (Operação?) then (criar)
+  repeat
+    |Usuário|
+    :Informar nome e descrição;
+    |Sistema|
+    :Validar ProjetoForm;
+  repeat while (Nome válido?) is (não) not (sim)
+  :Salvar Projeto;
+  :Criar Participação do criador como Administrador;
+  :Criar Etiquetas padrão\n(Epic, História, Bug, Issue);
+  :Exibir Board do projeto;
+  stop
+else (editar ou excluir)
+  |Sistema|
+  :Buscar Papel do usuário no projeto;
+  if (É membro do projeto?) then (não)
+    :Responder 404 (projeto não encontrado);
+    stop
+  elseif (Papel = Administrador?) then (não)
+    :Responder 403 (sem permissão);
+    stop
+  else (sim)
+  endif
+  repeat
+    |Usuário|
+    :Preencher formulário\n(editar: nome e descrição;\nexcluir: digitar o nome do projeto);
+    |Sistema|
+    :Validar ProjetoForm ou ExcluirProjetoForm;
+  repeat while (Dados válidos / nome confere?) is (não: exibe erros) not (sim)
+  if (Operação?) then (editar)
+    :Atualizar Projeto;
+    :Exibir Board do projeto;
+  else (excluir)
+    :Excluir Projeto em cascata\n(tarefas, comentários, etiquetas, participações);
+    :Exibir página inicial;
+  endif
+  stop
+endif
+@enduml

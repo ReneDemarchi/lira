@@ -1,0 +1,72 @@
+@startuml
+title UC01 Manter Projeto — Diagrama de sequência
+autonumber
+actor "Usuário" as U
+boundary "Navegador\n(templates)" as UI
+control "views" as V
+control "permissoes" as P
+participant "ProjetoForm" as PF
+participant "ExcluirProjetoForm" as EF
+entity "Projeto" as PR
+entity "Participacao" as PA
+entity "Etiqueta" as ET
+
+alt criar projeto
+  U -> UI : preenche nome e descrição
+  UI -> V : projeto_novo(request) [POST]
+  V -> PF ** : ProjetoForm(request.POST)
+  V -> PF : is_valid()
+  alt formulário válido
+    PF -> PR ** : save()
+    V -> PR : iniciar(request.user)
+    PR -> PA ** : participacoes.create(usuario, papel=ADMIN)
+    loop para cada nome em Etiqueta.PADRAO
+      PR -> ET ** : Etiqueta(projeto, nome)
+    end
+    PR -> ET : bulk_create(etiquetas)
+    V --> UI : redirect('projeto', pk)
+  else formulário inválido
+    V --> UI : render(projeto_form.html, erros)
+  end
+
+else editar projeto
+  U -> UI : altera dados e salva
+  UI -> V : projeto_editar(request, pk) [POST]
+  V -> P : exigir(user, pk, pode_gerenciar_projeto)
+  P -> P : papel(usuario, projeto)
+  break não é membro
+    P --> UI : Http404
+  end
+  break papel ≠ ADMIN
+    P --> UI : PermissionDenied (403)
+  end
+  P --> V : (projeto, papel)
+  V -> PF ** : ProjetoForm(request.POST, instance=projeto)
+  V -> PF : is_valid()
+  alt formulário válido
+    PF -> PR : save()
+    V --> UI : redirect('projeto', pk)
+  else formulário inválido
+    V --> UI : render(projeto_form.html, erros)
+  end
+
+else excluir projeto
+  U -> UI : digita o nome do projeto
+  UI -> V : projeto_excluir(request, pk) [POST]
+  V -> P : exigir(user, pk, pode_gerenciar_projeto)
+  note over P : mesmos break (404 / 403) da edição
+  P --> V : (projeto, papel)
+  V -> EF ** : ExcluirProjetoForm(projeto, request.POST)
+  V -> EF : is_valid()
+  EF -> EF : clean_confirmacao()
+  alt nome confere
+    V -> PR : delete()
+    note right of PR : CASCADE em Tarefa, Etiqueta,\nParticipacao e Comentario
+    destroy PR
+    V --> UI : redirect('home')
+  else nome não confere
+    V --> UI : render(projeto_excluir.html, "O nome não confere.")
+  end
+end
+UI --> U : exibe resultado
+@enduml

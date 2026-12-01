@@ -1,0 +1,56 @@
+@startuml
+title UC03 Manter Tarefas — Diagrama de sequência
+autonumber
+actor "Coordenador" as U
+boundary "Navegador\n(tarefa_form.html / tarefa.html)" as UI
+control "views" as V
+control "permissoes" as P
+participant "TarefaForm" as TF
+entity "Projeto" as PR
+entity "Tarefa" as TA
+entity "Participacao" as PA
+
+U -> UI : salva formulário ou clica Excluir
+UI -> V : tarefa_form(request, pk, tarefa_pk?) | tarefa_excluir(request, pk, tarefa_pk)
+V -> P : exigir(user, pk, pode_gerenciar_tarefas)
+P -> P : papel(usuario, projeto)
+break não é membro
+  P --> UI : Http404
+end
+break papel ∉ {ADMIN, COORD}
+  P --> UI : PermissionDenied (403)
+end
+P --> V : (projeto, papel)
+
+alt criar ou editar tarefa
+  opt tarefa_pk informado (edição)
+    V -> TA : get_object_or_404(projeto.tarefas, pk=tarefa_pk)
+  end
+  V -> TF ** : TarefaForm(projeto, request.POST, instance=tarefa)
+  TF -> PR : membros.order_by('first_name')
+  TF -> PR : etiquetas.order_by('nome')
+  V -> TF : is_valid()
+  TF -> TA : full_clean()
+  TA -> TA : clean()
+  opt responsavel informado
+    TA -> PA : filter(usuario=responsavel, projeto).exists()
+    PA --> TA : existe?
+  end
+  alt formulário válido (RN02, RN03)
+    V -> TF : save()
+    TF -> TA : save()
+    TF -> TA : etiquetas.set(selecionadas)
+    V --> UI : redirect('tarefa', pk, tarefa.pk) + "Tarefa salva."
+  else título vazio ou responsável fora do projeto
+    V --> UI : render(tarefa_form.html, erros)
+  end
+
+else excluir tarefa
+  note over UI : confirm('Excluir esta tarefa?')\njá aceito no navegador
+  V -> TA : get_object_or_404(projeto.tarefas, pk=tarefa_pk)
+  V -> TA : delete()
+  destroy TA
+  V --> UI : redirect('projeto', pk) + "Tarefa excluída."
+end
+UI --> U : exibe tarefa / Board
+@enduml

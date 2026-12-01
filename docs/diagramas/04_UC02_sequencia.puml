@@ -1,0 +1,83 @@
+@startuml
+title UC02 Gerenciar Membros — Diagrama de sequência
+autonumber
+actor "Administrador" as U
+boundary "Navegador\n(projeto.html)" as UI
+control "views" as V
+control "permissoes" as P
+participant "AdicionarMembroForm" as AF
+entity "Usuario" as US
+entity "Participacao" as PA
+entity "Projeto" as PR
+entity "Tarefa" as TA
+
+U -> UI : aciona adicionar / alterar papel / remover
+UI -> V : membro_*(request, pk, ...) [POST]
+V -> P : exigir(user, pk, pode_gerenciar_projeto)
+P -> P : papel(usuario, projeto)
+break não é membro
+  P --> UI : Http404
+end
+break papel ≠ ADMIN
+  P --> UI : PermissionDenied (403)
+end
+P --> V : (projeto, papel)
+
+alt adicionar membro
+  V -> AF ** : AdicionarMembroForm(projeto, request.POST)
+  V -> AF : is_valid()
+  AF -> AF : clean_email()
+  AF -> US : objects.filter(email__iexact=email).first()
+  US --> AF : usuario | None
+  alt usuário não encontrado
+    AF --> V : erro "Nenhum usuário cadastrado com este e-mail."
+    V -> V : projeto_detalhe(request, pk, form_membro=form)
+    V --> UI : render(projeto.html, erros)
+  else usuário já participa do projeto
+    AF --> V : erro "Este usuário já é membro do projeto."
+    V -> V : projeto_detalhe(request, pk, form_membro=form)
+    V --> UI : render(projeto.html, erros)
+  else válido
+    V -> AF : save()
+    AF -> PA ** : projeto.participacoes.create(usuario, papel)
+    V --> UI : redirect('projeto', pk) + "adicionado ao projeto"
+  end
+
+else alterar papel
+  V -> PA : get_object_or_404(projeto.participacoes, pk)
+  alt novo papel ∉ Papel.values
+    V --> UI : redirect + "Papel inválido."
+  else papel válido
+    V -> PA : alterar_papel(novo)
+    PA -> PA : _travar_e_validar(novo)
+    PA -> PR : select_for_update().get(pk)
+    alt é o último ADMIN e novo ≠ ADMIN
+      PA --> V : ValidationError
+      V --> UI : redirect + "O projeto precisa ter ao menos um Administrador."
+    else
+      PA -> PA : save(update_fields=['papel'])
+      V --> UI : redirect + "<usuário> agora é <Papel>"
+    end
+  end
+
+else remover membro
+  V -> PA : get_object_or_404(projeto.participacoes, pk)
+  V -> PA : remover()
+  PA -> PA : _travar_e_validar(None)
+  PA -> PR : select_for_update().get(pk)
+  alt é o último ADMIN
+    PA --> V : ValidationError
+    V --> UI : redirect + "O projeto precisa ter ao menos um Administrador."
+  else
+    PA -> TA : filter(projeto, responsavel=usuario).update(responsavel=None)
+    PA -> PA : delete()
+    destroy PA
+    alt removeu a si mesmo
+      V --> UI : redirect('home')
+    else
+      V --> UI : redirect('projeto', pk)
+    end
+  end
+end
+UI --> U : exibe mensagem e lista de membros
+@enduml

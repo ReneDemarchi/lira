@@ -1,0 +1,41 @@
+@startuml
+title UC03 Manter Tarefas — Diagrama de atividades
+
+|Coordenador|
+start
+:Abrir o Board do projeto;
+|Sistema|
+:Buscar Papel do usuário no projeto;
+if (É membro do projeto?) then (não)
+  :Responder 404;
+  stop
+elseif (Papel ∈ {Administrador, Coordenador}?) then (não)
+  :Exibir Board somente leitura\n(sem Nova tarefa / Editar / Excluir);
+  stop
+else (sim)
+endif
+|Coordenador|
+if (Operação?) then (criar ou editar)
+  |Sistema|
+  :Montar TarefaForm\n(Responsável = membros do projeto,\nEtiquetas = etiquetas do projeto);
+  repeat
+    |Coordenador|
+    :Preencher título, descrição, estado,\nprioridade, responsável, data limite, etiquetas;
+    |Sistema|
+    :Validar formulário e Tarefa.clean();
+  repeat while (Título preenchido e Responsável membro do projeto?) is (não: exibe erros) not (sim)
+  :Salvar Tarefa e suas Etiquetas;
+  :Exibir detalhe da Tarefa;
+else (excluir)
+  |Coordenador|
+  :Confirmar exclusão;
+  |Sistema|
+  if (Confirmou?) then (sim)
+    :Excluir Tarefa e seus Comentários;
+    :Exibir Board do projeto;
+  else (não)
+    :Manter Tarefa;
+  endif
+endif
+stop
+@enduml
