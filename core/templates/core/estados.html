@@ -1,0 +1,133 @@
+{% extends 'base.html' %}
+{% load bs %}
+{% block title %}Colunas · {{ projeto.nome }} · LIRA{% endblock %}
+{% block content %}
+<style>
+  .alca { cursor: grab; user-select: none; font-size: 1.2rem; line-height: 1; }
+  #colunas li.arrastando { opacity: .4; }
+  #colunas li.movida { background: var(--bs-warning-bg-subtle); }
+</style>
+<div class="row justify-content-center"><div class="col-lg-8">
+  <nav class="mb-2"><a href="{% url 'projeto' projeto.pk %}">← {{ projeto.nome }}</a></nav>
+  <h1 class="h3 mb-1">Colunas do Board</h1>
+  <p class="text-body-secondary">
+    Cada coluna é um Estado das tarefas, na ordem do Board. Tarefas em colunas que <strong>concluem a tarefa</strong>
+    nunca ficam atrasadas. Novas tarefas começam na primeira coluna.
+  </p>
+  <p class="small text-body-secondary mb-2">
+    Arraste pela alça <span class="alca">⠿</span> (ou use ↑ ↓) para mudar a ordem e depois clique em <strong>Salvar ordem</strong>.
+    A primeira da lista é a coluna da esquerda no Board.
+  </p>
+  <ul class="list-group mb-2" id="colunas">
+    {% for e in estados %}
+      <li class="list-group-item d-flex flex-wrap align-items-center gap-2" data-id="{{ e.pk }}">
+        <span class="alca text-body-secondary" title="Arraste para reordenar" aria-hidden="true">⠿</span>
+        <div class="d-flex gap-1">
+          <button type="button" class="btn btn-sm btn-outline-secondary subir" aria-label="Mover {{ e.nome }} para cima">↑</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary descer" aria-label="Mover {{ e.nome }} para baixo">↓</button>
+        </div>
+        <form method="post" class="d-flex flex-wrap align-items-center gap-2 flex-grow-1">{% csrf_token %}
+          <input type="hidden" name="id" value="{{ e.pk }}">
+          <input name="nome" value="{{ e.nome }}" maxlength="40" required class="form-control form-control-sm w-auto flex-grow-1" aria-label="Nome da coluna">
+          <div class="form-check mb-0">
+            <input type="checkbox" name="conclui" id="conclui-{{ e.pk }}" class="form-check-input"{% if e.conclui %} checked{% endif %}>
+            <label class="form-check-label small" for="conclui-{{ e.pk }}">Conclui a tarefa</label>
+          </div>
+          <button class="btn btn-sm btn-outline-secondary">Salvar</button>
+        </form>
+        <span class="badge text-bg-light border">{{ e.n_tarefas }} tarefa{{ e.n_tarefas|pluralize }}</span>
+        <form method="post" onsubmit="return confirm('Excluir a coluna {{ e.nome|escapejs }}?')">{% csrf_token %}
+          <input type="hidden" name="id" value="{{ e.pk }}">
+          <button name="acao" value="excluir" class="btn btn-sm btn-outline-danger"
+                  {% if e.n_tarefas %}disabled title="Mova as tarefas para outra coluna antes"{% endif %}>Excluir</button>
+        </form>
+      </li>
+    {% endfor %}
+  </ul>
+  <form method="post" id="form-ordem" class="d-flex align-items-center gap-2 mb-4">{% csrf_token %}
+    <input type="hidden" name="acao" value="ordenar">
+    <input type="hidden" name="ordem" id="ordem">
+    <button class="btn btn-success" id="salvar-ordem" disabled>Salvar ordem</button>
+    <button type="button" class="btn btn-link" id="desfazer-ordem" hidden>Desfazer</button>
+    <span class="small text-warning-emphasis" id="aviso-ordem" hidden>Ordem alterada, ainda não salva.</span>
+  </form>
+  <h2 class="h6">Nova coluna</h2>
+  <form method="post" class="d-flex flex-wrap gap-2 align-items-start" novalidate>{% csrf_token %}
+    <div class="flex-grow-1">
+      {{ form.nome|bs }}
+      {% for e in form.nome.errors %}<div class="invalid-feedback">{{ e }}</div>{% endfor %}
+    </div>
+    <div class="form-check mt-2">
+      {{ form.conclui|bs }}
+      <label class="form-check-label" for="{{ form.conclui.id_for_label }}">Conclui a tarefa</label>
+    </div>
+    <button class="btn btn-primary">Criar coluna</button>
+  </form>
+</div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Reordenar colunas: arrastando pela alça ou com ↑ ↓; nada é gravado até "Salvar ordem".
+(() => {
+  const lista = document.getElementById('colunas');
+  const itens = () => [...lista.children];
+  const inicial = itens().map(li => li.dataset.id);
+  const salvar = document.getElementById('salvar-ordem');
+  const desfazer = document.getElementById('desfazer-ordem');
+  const aviso = document.getElementById('aviso-ordem');
+  let sujo = false, arrastado = null;
+
+  const atualizar = () => {
+    const atual = itens().map(li => li.dataset.id);
+    sujo = atual.join() !== inicial.join();
+    document.getElementById('ordem').value = atual.join(',');
+    salvar.disabled = !sujo; desfazer.hidden = !sujo; aviso.hidden = !sujo;
+    itens().forEach((li, i) => {
+      li.querySelector('.subir').disabled = i === 0;
+      li.querySelector('.descer').disabled = i === atual.length - 1;
+      li.classList.toggle('movida', li.dataset.id !== inicial[i]);
+    });
+  };
+
+  lista.addEventListener('click', e => {
+    const li = e.target.closest('li');
+    if (e.target.closest('.subir') && li.previousElementSibling) lista.insertBefore(li, li.previousElementSibling);
+    else if (e.target.closest('.descer') && li.nextElementSibling) lista.insertBefore(li.nextElementSibling, li);
+    else return;
+    atualizar();
+  });
+  desfazer.addEventListener('click', () => {
+    inicial.forEach(id => lista.appendChild(lista.querySelector(`li[data-id="${id}"]`)));
+    atualizar();
+  });
+
+  // Só a alça inicia o arraste, para não atrapalhar a edição do nome.
+  lista.addEventListener('mousedown', e => { const li = e.target.closest('li'); if (li) li.draggable = !!e.target.closest('.alca'); });
+  lista.addEventListener('dragstart', e => {
+    arrastado = e.target.closest('li');
+    arrastado.classList.add('arrastando');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', arrastado.dataset.id);
+  });
+  lista.addEventListener('dragover', e => {
+    if (!arrastado) return;
+    e.preventDefault();
+    const alvo = e.target.closest('li');
+    if (!alvo || alvo === arrastado) return;
+    const r = alvo.getBoundingClientRect();
+    lista.insertBefore(arrastado, e.clientY > r.top + r.height / 2 ? alvo.nextElementSibling : alvo);
+  });
+  lista.addEventListener('drop', e => e.preventDefault());
+  lista.addEventListener('dragend', () => {
+    arrastado.classList.remove('arrastando'); arrastado.draggable = false; arrastado = null;
+    atualizar();
+  });
+
+  // Avisa antes de sair (ou de salvar outro formulário da página) com a ordem pendente.
+  document.getElementById('form-ordem').addEventListener('submit', () => { sujo = false; });
+  window.addEventListener('beforeunload', e => { if (sujo) { e.preventDefault(); e.returnValue = ''; } });
+  atualizar();
+})();
+</script>
+{% endblock %}

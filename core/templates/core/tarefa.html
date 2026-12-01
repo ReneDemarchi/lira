@@ -22,12 +22,12 @@
       {% if pode_mudar_estado %}
         <form method="post" action="{% url 'tarefa_estado' projeto.pk tarefa.pk %}" class="d-flex gap-2">{% csrf_token %}
           <select name="estado" class="form-select form-select-sm w-auto" aria-label="Estado da tarefa">
-            {% for valor, nome in estados %}<option value="{{ valor }}"{% if valor == tarefa.estado %} selected{% endif %}>{{ nome }}</option>{% endfor %}
+            {% for e in estados %}<option value="{{ e.pk }}"{% if e.pk == tarefa.estado_id %} selected{% endif %}>{{ e.nome }}</option>{% endfor %}
           </select>
           <button class="btn btn-sm btn-outline-secondary">Mudar</button>
         </form>
       {% else %}
-        {{ tarefa.get_estado_display }}
+        {{ tarefa.estado }}
       {% endif %}
     </dd>
     <dt class="col-sm-3">Prioridade</dt><dd class="col-sm-9">{{ tarefa.get_prioridade_display }}</dd>

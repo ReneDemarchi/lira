@@ -3,6 +3,7 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.views import PasswordChangeView
 from django.contrib.messages.views import SuccessMessageMixin
+from django.db.models import Count
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -10,9 +11,9 @@ from django.views.decorators.http import require_POST
 from django.urls import reverse_lazy
 
 from .forms import (
-    AdicionarMembroForm, ComentarioForm, EtiquetaForm, ExcluirProjetoForm, ProjetoForm, TarefaForm, UsuarioCreationForm,
+    AdicionarMembroForm, ComentarioForm, EstadoForm, EtiquetaForm, ExcluirProjetoForm, ProjetoForm, TarefaForm, UsuarioCreationForm,
 )
-from .models import Participacao, Tarefa
+from .models import Estado, Participacao, Tarefa
 from .permissoes import exigir, pode_gerenciar_projeto, pode_gerenciar_tarefas, pode_mudar_estado
 
 
@@ -51,16 +52,17 @@ def projeto_novo(request):
 def projeto_detalhe(request, pk, form_membro=None):
     projeto, papel = exigir(request.user, pk)
     participacoes = projeto.participacoes.select_related('usuario').order_by('usuario__first_name')
-    colunas = {valor: (nome, []) for valor, nome in Tarefa.Estado.choices}  # RN08: uma coluna por Estado
-    for ordem, t in enumerate(projeto.tarefas.select_related('responsavel').prefetch_related('etiquetas')):
+    colunas = {e.pk: (e, []) for e in projeto.estados.all()}  # RN08: uma coluna por Estado do Projeto
+    tarefas = projeto.tarefas.select_related('responsavel', 'estado').prefetch_related('etiquetas')
+    for ordem, t in enumerate(tarefas):
         t.ordem = ordem  # posição na ordenação padrão, para o Board reinserir o card no lugar certo
         t.pode_mover = pode_mudar_estado(papel, t, request.user)
-        colunas[t.estado][1].append(t)
+        colunas[t.estado_id][1].append(t)
     return render(request, 'core/projeto.html', {
         'projeto': projeto, 'participacoes': participacoes,
         'pode_gerenciar': pode_gerenciar_projeto(papel),
         'pode_gerenciar_tarefas': pode_gerenciar_tarefas(papel),
-        'colunas': [(valor, nome, tarefas) for valor, (nome, tarefas) in colunas.items()],
+        'colunas': list(colunas.values()),
         'papeis': Participacao.Papel.choices,
         'form_membro': form_membro or AdicionarMembroForm(projeto),
     })
@@ -172,14 +174,56 @@ def etiquetas(request, pk):
     })
 
 
+def estados(request, pk):
+    """Colunas do Board: criar, renomear, marcar se concluem a Tarefa, reordenar (arrastando) e excluir."""
+    projeto, _ = exigir(request.user, pk, pode_gerenciar_tarefas)
+    form = EstadoForm(projeto)
+    if request.method == 'POST' and request.POST.get('acao') == 'ordenar':
+        ids = request.POST.get('ordem', '').split(',')
+        if not all(i.isdigit() for i in ids):
+            return HttpResponseBadRequest('Ordem inválida.')
+        try:
+            Estado.reordenar(projeto, [int(i) for i in ids])
+            messages.success(request, 'Ordem das colunas salva.')
+        except ValidationError as e:
+            messages.error(request, e.messages[0])
+        return redirect('estados', pk)
+    if request.method == 'POST':
+        id_ = request.POST.get('id', '')
+        if id_ and not id_.isdigit():
+            return HttpResponseBadRequest('Coluna inválida.')
+        estado = get_object_or_404(projeto.estados, pk=id_) if id_ else None
+        acao = request.POST.get('acao')
+        if estado and acao == 'excluir':
+            try:
+                estado.excluir()
+                messages.success(request, f'Coluna "{estado}" excluída.')
+            except ValidationError as e:
+                messages.error(request, e.messages[0])
+            return redirect('estados', pk)
+        form = EstadoForm(projeto, request.POST, instance=estado)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Coluna salva.')
+            return redirect('estados', pk)
+        if estado:  # erro ao editar uma coluna da lista: mostra como mensagem
+            messages.error(request, form.errors['nome'][0])
+            return redirect('estados', pk)
+    return render(request, 'core/estados.html', {
+        'projeto': projeto, 'form': form,
+        # annotate com Count descarta o Meta.ordering do model: a ordem precisa ser explícita
+        'estados': projeto.estados.annotate(n_tarefas=Count('tarefas')).order_by('ordem', 'id'),
+    })
+
+
 def tarefa_detalhe(request, pk, tarefa_pk, form_comentario=None):
     projeto, papel = exigir(request.user, pk)
-    tarefa = get_object_or_404(projeto.tarefas.select_related('responsavel'), pk=tarefa_pk)
+    tarefa = get_object_or_404(projeto.tarefas.select_related('responsavel', 'estado'), pk=tarefa_pk)
     return render(request, 'core/tarefa.html', {
         'projeto': projeto, 'tarefa': tarefa,
         'pode_gerenciar_tarefas': pode_gerenciar_tarefas(papel),
         'pode_mudar_estado': pode_mudar_estado(papel, tarefa, request.user),
-        'estados': Tarefa.Estado.choices,
+        'estados': projeto.estados.all(),
         'comentarios': tarefa.comentarios.select_related('autor'),
         'form_comentario': form_comentario or ComentarioForm(),
     })
@@ -192,13 +236,13 @@ def tarefa_estado(request, pk, tarefa_pk):
     tarefa = get_object_or_404(projeto.tarefas, pk=tarefa_pk)
     if not pode_mudar_estado(papel, tarefa, request.user):
         raise PermissionDenied
-    try:
-        tarefa.mudar_estado(request.POST.get('estado'))
-    except ValidationError as e:
-        return HttpResponseBadRequest(e.messages[0])
+    id_ = request.POST.get('estado', '')
+    if not id_.isdigit():
+        return HttpResponseBadRequest('Estado inválido.')
+    tarefa.mudar_estado(get_object_or_404(projeto.estados, pk=id_))
     if request.headers.get('Accept') == 'application/json':
-        return JsonResponse({'estado': tarefa.estado, 'atrasada': tarefa.atrasada})
-    messages.success(request, f'Tarefa movida para "{tarefa.get_estado_display()}".')
+        return JsonResponse({'estado': tarefa.estado_id, 'atrasada': tarefa.atrasada})
+    messages.success(request, f'Tarefa movida para "{tarefa.estado}".')
     return redirect('tarefa', pk, tarefa_pk)
 
 

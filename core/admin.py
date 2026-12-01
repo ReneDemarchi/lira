@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
 from .forms import UsuarioChangeForm, UsuarioCreationForm
-from .models import Comentario, Etiqueta, Participacao, Projeto, Tarefa, Usuario
+from .models import Comentario, Estado, Etiqueta, Participacao, Projeto, Tarefa, Usuario
 
 
 @admin.register(Usuario)
@@ -31,10 +31,15 @@ class EtiquetaInline(admin.TabularInline):
     extra = 0
 
 
+class EstadoInline(admin.TabularInline):
+    model = Estado
+    extra = 0
+
+
 @admin.register(Projeto)
 class ProjetoAdmin(admin.ModelAdmin):
     search_fields = ['nome']
-    inlines = [ParticipacaoInline, EtiquetaInline]
+    inlines = [ParticipacaoInline, EstadoInline, EtiquetaInline]
 
 
 class ComentarioInline(admin.TabularInline):
@@ -45,7 +50,7 @@ class ComentarioInline(admin.TabularInline):
 @admin.register(Tarefa)
 class TarefaAdmin(admin.ModelAdmin):
     list_display = ['titulo', 'projeto', 'estado', 'prioridade', 'responsavel', 'data_limite']
-    list_filter = ['projeto', 'estado', 'prioridade']
+    list_filter = ['projeto', 'prioridade']
     search_fields = ['titulo']
     autocomplete_fields = ['responsavel']
     filter_horizontal = ['etiquetas']

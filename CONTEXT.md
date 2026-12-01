@@ -51,7 +51,7 @@ _Avoid_: Tag, label, tipo de tarefa
 Urgência de uma Tarefa: Baixa, Média, Alta ou Urgente. Lista fixa; Tarefa nova começa em Média.
 
 **Estado**:
-Etapa de uma Tarefa: A fazer, Fazendo ou Feito. Lista fixa; Tarefa nova começa em A fazer.
+Etapa de uma Tarefa; cada Estado é uma coluna do Board. Pertence a um Projeto, que nasce com A fazer, Fazendo e Feito; Administrador e Coordenador criam, renomeiam, reordenam e excluem (só vazios, e nunca o último). Um Estado pode **concluir a Tarefa** (por padrão só Feito). Tarefa nova começa no primeiro Estado.
 _Avoid_: Status, coluna
 
 **Board**:
@@ -59,8 +59,8 @@ Visão de um Projeto com uma coluna por Estado, onde Tarefas são movidas entre 
 _Avoid_: Quadro, kanban
 
 **Data limite**:
-Data opcional até a qual uma Tarefa deve chegar a Feito.
+Data opcional até a qual uma Tarefa deve chegar a um Estado que a conclui.
 _Avoid_: Prazo, deadline
 
 **Atrasada**:
-Condição de uma Tarefa cuja Data limite já passou e que não está em Feito. Não é um Estado.
+Condição de uma Tarefa cuja Data limite já passou e cujo Estado não a conclui. Não é um Estado.

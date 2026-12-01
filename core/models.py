@@ -55,9 +55,12 @@ class Projeto(models.Model):
         return self.nome
 
     def iniciar(self, criador):
-        """Recém-criado: quem criou vira Administrador e o Projeto ganha as Etiquetas padrão."""
+        """Recém-criado: quem criou vira Administrador e o Projeto ganha as Etiquetas e os Estados padrão."""
         self.participacoes.create(usuario=criador, papel=Participacao.Papel.ADMIN)
         Etiqueta.objects.bulk_create(Etiqueta(projeto=self, nome=n) for n in Etiqueta.PADRAO)
+        Estado.objects.bulk_create(
+            Estado(projeto=self, nome=nome, ordem=i, conclui=conclui) for i, (nome, conclui) in enumerate(Estado.PADRAO)
+        )
 
 
 class Participacao(models.Model):
@@ -111,6 +114,41 @@ class Etiqueta(models.Model):
         return self.nome
 
 
+class Estado(models.Model):
+    """Coluna do Board. Cada Projeto define os seus; os marcados com `conclui` encerram a Tarefa (não fica Atrasada)."""
+    PADRAO = [('A fazer', False), ('Fazendo', False), ('Feito', True)]
+
+    projeto = models.ForeignKey(Projeto, on_delete=models.CASCADE, related_name='estados')
+    nome = models.CharField(max_length=40)
+    ordem = models.PositiveSmallIntegerField(default=0)
+    conclui = models.BooleanField('conclui a tarefa', default=False)
+
+    class Meta:
+        ordering = ['ordem', 'id']
+        constraints = [models.UniqueConstraint(fields=['projeto', 'nome'], name='estado_unico_no_projeto')]
+
+    def __str__(self):
+        return self.nome
+
+    @classmethod
+    def reordenar(cls, projeto, ids):
+        """Grava a ordem das colunas do Board; `ids` precisa trazer cada Estado do Projeto exatamente uma vez."""
+        estados = {e.pk: e for e in cls.objects.select_for_update().filter(projeto=projeto)}
+        if sorted(ids) != sorted(estados):
+            raise ValidationError('A lista de colunas mudou. Recarregue a página e tente de novo.')
+        for ordem, pk in enumerate(ids):
+            estados[pk].ordem = ordem
+        cls.objects.bulk_update(estados.values(), ['ordem'])
+
+    def excluir(self):
+        """Só sai do Board vazio, e o Projeto nunca fica sem Estado."""
+        if self.tarefas.exists():
+            raise ValidationError(f'Mova as tarefas de "{self.nome}" para outra coluna antes de excluí-la.')
+        if self.projeto.estados.count() == 1:
+            raise ValidationError('O projeto precisa ter ao menos uma coluna.')
+        self.delete()
+
+
 class Tarefa(models.Model):
     class Prioridade(models.IntegerChoices):
         BAIXA = 1, 'Baixa'
@@ -118,16 +156,11 @@ class Tarefa(models.Model):
         ALTA = 3, 'Alta'
         URGENTE = 4, 'Urgente'
 
-    class Estado(models.TextChoices):
-        A_FAZER = 'A_FAZER', 'A fazer'
-        FAZENDO = 'FAZENDO', 'Fazendo'
-        FEITO = 'FEITO', 'Feito'
-
     projeto = models.ForeignKey(Projeto, on_delete=models.CASCADE, related_name='tarefas')
     titulo = models.CharField('título', max_length=200)
     descricao = models.TextField('descrição', blank=True)
     prioridade = models.PositiveSmallIntegerField(choices=Prioridade.choices, default=Prioridade.MEDIA)
-    estado = models.CharField(max_length=7, choices=Estado.choices, default=Estado.A_FAZER)
+    estado = models.ForeignKey(Estado, on_delete=models.RESTRICT, related_name='tarefas')
     responsavel = models.ForeignKey(
         Usuario, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='tarefas', verbose_name='responsável',
@@ -147,17 +180,24 @@ class Tarefa(models.Model):
         return (
             self.data_limite is not None
             and self.data_limite < timezone.localdate()
-            and self.estado != self.Estado.FEITO
+            and not self.estado.conclui
         )
 
+    def save(self, *args, **kwargs):
+        if self.estado_id is None:  # Tarefa nova começa na primeira coluna do Board
+            self.estado = self.projeto.estados.first()
+        super().save(*args, **kwargs)
+
     def mudar_estado(self, novo_estado):
-        """RF09/RF14: move a Tarefa para outra coluna do Board."""
-        if novo_estado not in self.Estado.values:
+        """RF09/RF14: move a Tarefa para outra coluna do Board do mesmo Projeto."""
+        if novo_estado.projeto_id != self.projeto_id:
             raise ValidationError('Estado inválido.')
         self.estado = novo_estado
         self.save(update_fields=['estado'])
 
     def clean(self):
+        if self.estado_id and self.estado.projeto_id != self.projeto_id:
+            raise ValidationError({'estado': 'Estado de outro projeto.'})
         # RN02: só membros do Projeto podem ser Responsáveis.
         if self.responsavel_id and not Participacao.objects.filter(
             usuario_id=self.responsavel_id, projeto_id=self.projeto_id

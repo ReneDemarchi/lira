@@ -1,7 +1,7 @@
 from django import forms
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
-from .models import Comentario, Etiqueta, Participacao, Projeto, Tarefa, Usuario
+from .models import Comentario, Estado, Etiqueta, Participacao, Projeto, Tarefa, Usuario
 
 
 class UsuarioCreationForm(UserCreationForm):
@@ -77,6 +77,10 @@ class TarefaForm(forms.ModelForm):
         self.instance.projeto = projeto
         self.fields['responsavel'].queryset = projeto.membros.order_by('first_name')
         self.fields['etiquetas'].queryset = projeto.etiquetas.order_by('nome')
+        self.fields['estado'].queryset = projeto.estados.all()
+        self.fields['estado'].empty_label = None
+        if not self.instance.pk:
+            self.initial.setdefault('estado', projeto.estados.first())
 
 
 class EtiquetaForm(forms.ModelForm):
@@ -95,6 +99,30 @@ class EtiquetaForm(forms.ModelForm):
         if mesmas.exists():
             raise forms.ValidationError('Já existe uma etiqueta com este nome no projeto.')
         return nome
+
+
+class EstadoForm(forms.ModelForm):
+    class Meta:
+        model = Estado
+        fields = ['nome', 'conclui']
+        widgets = {'nome': forms.TextInput(attrs={'placeholder': 'Nome da nova coluna'})}
+
+    def __init__(self, projeto, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.instance.projeto = projeto
+
+    def clean_nome(self):
+        nome = self.cleaned_data['nome'].strip()
+        mesmos = self.instance.projeto.estados.filter(nome__iexact=nome).exclude(pk=self.instance.pk)
+        if mesmos.exists():
+            raise forms.ValidationError('Já existe uma coluna com este nome no projeto.')
+        return nome
+
+    def save(self, commit=True):
+        if not self.instance.pk:  # nova coluna entra no fim do Board
+            ultimo = self.instance.projeto.estados.last()
+            self.instance.ordem = ultimo.ordem + 1 if ultimo else 0
+        return super().save(commit)
 
 
 class ComentarioForm(forms.ModelForm):

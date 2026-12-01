@@ -24,17 +24,21 @@
   <h2 class="h5 mb-0">Board</h2>
   {% if pode_gerenciar_tarefas %}
     <div class="d-flex gap-2">
+      <a class="btn btn-outline-secondary btn-sm" href="{% url 'estados' projeto.pk %}">Colunas</a>
       <a class="btn btn-outline-secondary btn-sm" href="{% url 'etiquetas' projeto.pk %}">Etiquetas</a>
       <a class="btn btn-primary btn-sm" href="{% url 'tarefa_nova' projeto.pk %}">Nova tarefa</a>
     </div>
   {% endif %}
 </div>
 <p class="small text-body-secondary mb-2">Arraste um card para outra coluna para mudar o Estado.</p>
-<div class="row g-3 mb-4" id="board">{% csrf_token %}
-  {% for valor, nome, tarefas in colunas %}
-    <section class="col-md-4">
-      <div class="coluna bg-secondary-subtle rounded p-2 h-100" data-estado="{{ valor }}">
-        <h3 class="h6 px-1 d-flex justify-content-between">{{ nome }} <span class="badge text-bg-secondary contador">{{ tarefas|length }}</span></h3>
+<div class="d-flex gap-3 mb-4 pb-2 overflow-x-auto align-items-stretch" id="board">{% csrf_token %}
+  {% for estado, tarefas in colunas %}
+    <section class="flex-shrink-0" style="width: 18rem">
+      <div class="coluna bg-secondary-subtle rounded p-2 h-100" data-estado="{{ estado.pk }}">
+        <h3 class="h6 px-1 d-flex justify-content-between">
+          <span>{{ estado.nome }}{% if estado.conclui %} <span title="Conclui a tarefa">✓</span>{% endif %}</span>
+          <span class="badge text-bg-secondary contador">{{ tarefas|length }}</span>
+        </h3>
         <p class="vazio text-body-secondary small px-1 mb-0{% if tarefas %} d-none{% endif %}">Nenhuma tarefa.</p>
         {% for t in tarefas %}
           <article class="card mb-2{% if t.atrasada %} border-danger{% endif %}{% if t.pode_mover %} arrastavel{% endif %}"

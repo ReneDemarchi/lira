@@ -17,6 +17,7 @@ urlpatterns = [
     path('projetos/<int:pk>/membros/<int:participacao_pk>/papel/', views.membro_papel, name='membro_papel'),
     path('projetos/<int:pk>/membros/<int:participacao_pk>/remover/', views.membro_remover, name='membro_remover'),
     path('projetos/<int:pk>/etiquetas/', views.etiquetas, name='etiquetas'),
+    path('projetos/<int:pk>/colunas/', views.estados, name='estados'),
     path('projetos/<int:pk>/tarefas/nova/', views.tarefa_form, name='tarefa_nova'),
     path('projetos/<int:pk>/tarefas/<int:tarefa_pk>/', views.tarefa_detalhe, name='tarefa'),
     path('projetos/<int:pk>/tarefas/<int:tarefa_pk>/editar/', views.tarefa_form, name='tarefa_editar'),

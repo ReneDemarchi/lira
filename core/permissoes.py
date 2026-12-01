@@ -29,7 +29,7 @@ def exigir(usuario, projeto_pk, regra=None):
 
 
 def pode_gerenciar_tarefas(p):
-    """RN04 e RF08: criar, editar, excluir e atribuir Tarefas; criar e editar Etiquetas."""
+    """RN04 e RF08: criar, editar, excluir e atribuir Tarefas; gerenciar Etiquetas e as colunas (Estados)."""
     return p in (Papel.ADMIN, Papel.COORD)
 
 

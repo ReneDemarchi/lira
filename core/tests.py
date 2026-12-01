@@ -21,6 +21,7 @@ class Base(TestCase):
         self.caio = Usuario.objects.create_user('caio@lira.dev', 'x', first_name='Caio')
         self.projeto = Projeto.objects.create(nome='LIRA')
         self.projeto.iniciar(self.ana)  # ana = Administradora
+        self.a_fazer, self.fazendo, self.feito = self.projeto.estados.all()
         self.client.force_login(self.ana)
 
     def entrar(self, usuario, papel):
@@ -106,7 +107,7 @@ class UC02GerenciarMembros(Base):
 
 class UC03ManterTarefas(Base):
     def dados(self, **extra):
-        return {'titulo': 'Login', 'estado': Tarefa.Estado.A_FAZER, 'prioridade': Tarefa.Prioridade.MEDIA, **extra}
+        return {'titulo': 'Login', 'estado': self.a_fazer.pk, 'prioridade': Tarefa.Prioridade.MEDIA, **extra}
 
     def test_coordenador_cria_tarefa_com_etiqueta_e_responsavel(self):
         self.entrar(self.beto, COORD)
@@ -145,7 +146,7 @@ class BoardMudarEstado(Base):
         self.url = reverse('tarefa_estado', args=[self.projeto.pk, self.tarefa.pk])
 
     def mover(self, estado, **headers):
-        return self.client.post(self.url, {'estado': estado}, **headers)
+        return self.client.post(self.url, {'estado': getattr(estado, 'pk', estado)}, **headers)
 
     def estado(self):
         self.tarefa.refresh_from_db()
@@ -153,32 +154,35 @@ class BoardMudarEstado(Base):
 
     def test_coordenador_move_pelo_board_e_recebe_json(self):
         self.entrar(self.beto, COORD)
-        r = self.mover(Tarefa.Estado.FAZENDO, headers={'Accept': 'application/json'})
-        self.assertEqual(r.json(), {'estado': 'FAZENDO', 'atrasada': False})
-        self.assertEqual(self.estado(), Tarefa.Estado.FAZENDO)
+        r = self.mover(self.fazendo, headers={'Accept': 'application/json'})
+        self.assertEqual(r.json(), {'estado': self.fazendo.pk, 'atrasada': False})
+        self.assertEqual(self.estado(), self.fazendo)
 
     def test_pela_tela_da_tarefa_redireciona(self):
-        r = self.mover(Tarefa.Estado.FEITO)
+        r = self.mover(self.feito)
         self.assertRedirects(r, reverse('tarefa', args=[self.projeto.pk, self.tarefa.pk]))
-        self.assertEqual(self.estado(), Tarefa.Estado.FEITO)
+        self.assertEqual(self.estado(), self.feito)
 
     def test_colaborador_responsavel_move(self):
         self.entrar(self.beto, COLAB)
         self.tarefa.responsavel = self.beto
         self.tarefa.save()
-        self.mover(Tarefa.Estado.FAZENDO)
-        self.assertEqual(self.estado(), Tarefa.Estado.FAZENDO)
+        self.mover(self.fazendo)
+        self.assertEqual(self.estado(), self.fazendo)
 
     def test_colaborador_nao_responsavel_recebe_403(self):
         self.entrar(self.beto, COLAB)
-        self.assertEqual(self.mover(Tarefa.Estado.FAZENDO).status_code, 403)
-        self.assertEqual(self.estado(), Tarefa.Estado.A_FAZER)
+        self.assertEqual(self.mover(self.fazendo).status_code, 403)
+        self.assertEqual(self.estado(), self.a_fazer)
 
     def test_nao_membro_404_e_estado_invalido_400(self):
         self.assertEqual(self.mover('PERDIDO').status_code, 400)
+        outro = Projeto.objects.create(nome='Outro')
+        outro.iniciar(self.ana)
+        self.assertEqual(self.mover(outro.estados.last()).status_code, 404)  # coluna de outro Projeto
         self.client.force_login(self.caio)
-        self.assertEqual(self.mover(Tarefa.Estado.FEITO).status_code, 404)
-        self.assertEqual(self.estado(), Tarefa.Estado.A_FAZER)
+        self.assertEqual(self.mover(self.feito).status_code, 404)
+        self.assertEqual(self.estado(), self.a_fazer)
 
     def test_board_so_deixa_arrastar_o_que_pode_mover(self):
         outra = Tarefa.objects.create(projeto=self.projeto, titulo='Do Beto', responsavel=self.beto)
@@ -191,7 +195,7 @@ class BoardMudarEstado(Base):
         self.tarefa.data_limite = timezone.localdate() - timedelta(days=1)
         self.tarefa.save()
         self.assertTrue(self.tarefa.atrasada)
-        r = self.mover(Tarefa.Estado.FEITO, headers={'Accept': 'application/json'})
+        r = self.mover(self.feito, headers={'Accept': 'application/json'})
         self.assertFalse(r.json()['atrasada'])
 
 
@@ -224,3 +228,90 @@ class Comentarios(Base):
         Comentario.objects.create(tarefa=self.tarefa, autor=self.beto, texto='fica')
         p.remover()
         self.assertTrue(self.tarefa.comentarios.filter(texto='fica').exists())
+
+
+class ColunasDoBoard(Base):
+    """Cada Projeto define suas colunas (Estados): criar, renomear, reordenar, marcar se concluem, excluir."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse('estados', args=[self.projeto.pk])
+
+    def nomes(self):
+        return list(self.projeto.estados.values_list('nome', flat=True))
+
+    def test_projeto_nasce_com_tres_colunas_e_so_feito_conclui(self):
+        self.assertEqual(self.nomes(), ['A fazer', 'Fazendo', 'Feito'])
+        self.assertEqual([e.conclui for e in self.projeto.estados.all()], [False, False, True])
+
+    def test_criar_coluna_entra_no_fim_e_aparece_no_board(self):
+        self.client.post(self.url, {'nome': 'Revisão'})
+        self.assertEqual(self.nomes(), ['A fazer', 'Fazendo', 'Feito', 'Revisão'])
+        self.assertContains(self.client.get(reverse('projeto', args=[self.projeto.pk])), 'Revisão')
+
+    def test_nome_repetido_e_recusado(self):
+        r = self.client.post(self.url, {'nome': 'feito'})
+        self.assertContains(r, 'Já existe uma coluna')
+        self.assertEqual(len(self.nomes()), 3)
+
+    def test_renomear_e_marcar_que_conclui(self):
+        self.client.post(self.url, {'id': self.fazendo.pk, 'nome': 'Em andamento', 'conclui': 'on'})
+        self.fazendo.refresh_from_db()
+        self.assertEqual((self.fazendo.nome, self.fazendo.conclui), ('Em andamento', True))
+
+    def ordenar(self, *estados):
+        return self.client.post(self.url, {'acao': 'ordenar', 'ordem': ','.join(str(e.pk) for e in estados)})
+
+    def test_salvar_ordem(self):
+        self.ordenar(self.feito, self.a_fazer, self.fazendo)
+        self.assertEqual(self.nomes(), ['Feito', 'A fazer', 'Fazendo'])
+
+    def test_telas_mostram_a_ordem_salva(self):
+        Tarefa.objects.create(projeto=self.projeto, titulo='T', estado=self.fazendo)  # força a contagem por coluna
+        self.ordenar(self.feito, self.a_fazer, self.fazendo)
+        for nome_url in ('estados', 'projeto'):
+            html = self.client.get(reverse(nome_url, args=[self.projeto.pk])).content.decode()
+            posicoes = [html.index(n) for n in ('Feito', 'A fazer', 'Fazendo')]
+            self.assertEqual(posicoes, sorted(posicoes), nome_url)
+
+    def test_navegador_nao_guarda_copia_do_board(self):
+        r = self.client.get(reverse('projeto', args=[self.projeto.pk]))
+        self.assertIn('no-store', r['Cache-Control'])
+
+    def test_ordem_incompleta_ou_de_outro_projeto_e_recusada(self):
+        outro = Projeto.objects.create(nome='Outro')
+        outro.iniciar(self.ana)
+        self.ordenar(self.feito, self.a_fazer)  # faltou uma coluna
+        self.ordenar(self.feito, self.a_fazer, outro.estados.first())
+        self.ordenar(self.feito, self.feito, self.a_fazer)
+        self.assertEqual(self.nomes(), ['A fazer', 'Fazendo', 'Feito'])
+        r = self.client.post(self.url, {'acao': 'ordenar', 'ordem': '1,x'})
+        self.assertEqual(r.status_code, 400)
+
+    def test_excluir_so_coluna_vazia_e_nunca_a_ultima(self):
+        Tarefa.objects.create(projeto=self.projeto, titulo='T', estado=self.fazendo)
+        self.client.post(self.url, {'id': self.fazendo.pk, 'acao': 'excluir'})
+        self.assertIn('Fazendo', self.nomes())
+        self.client.post(self.url, {'id': self.feito.pk, 'acao': 'excluir'})
+        self.client.post(self.url, {'id': self.a_fazer.pk, 'acao': 'excluir'})
+        self.assertEqual(self.nomes(), ['Fazendo'])
+        Tarefa.objects.all().delete()
+        self.client.post(self.url, {'id': self.fazendo.pk, 'acao': 'excluir'})
+        self.assertEqual(self.nomes(), ['Fazendo'])
+
+    def test_tarefa_nova_comeca_na_primeira_coluna(self):
+        self.ordenar(self.feito, self.a_fazer, self.fazendo)
+        self.assertEqual(Tarefa.objects.create(projeto=self.projeto, titulo='T').estado, self.feito)
+
+    def test_coluna_que_conclui_tira_o_atraso(self):
+        ontem = timezone.localdate() - timedelta(days=1)
+        t = Tarefa.objects.create(projeto=self.projeto, titulo='T', data_limite=ontem, estado=self.fazendo)
+        self.assertTrue(t.atrasada)
+        self.fazendo.conclui = True
+        self.fazendo.save()
+        t.refresh_from_db()
+        self.assertFalse(t.atrasada)
+
+    def test_colaborador_nao_gerencia_colunas(self):
+        self.entrar(self.beto, COLAB)
+        self.assertEqual(self.client.post(self.url, {'nome': 'X'}).status_code, 403)

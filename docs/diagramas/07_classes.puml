@@ -42,10 +42,10 @@ package "core.models" {
     + titulo : str
     + descricao : str
     + prioridade : Prioridade = MEDIA
-    + estado : Estado = A_FAZER
     + data_limite : date [0..1]
     + criada_em : datetime
     + /atrasada : bool
+    + save()
     + mudar_estado(novo_estado : Estado)
     + clean()
   }
@@ -57,10 +57,13 @@ package "core.models" {
     URGENTE = 4
   }
 
-  enum Estado {
-    A_FAZER
-    FAZENDO
-    FEITO
+  class Estado {
+    + {static} PADRAO = [A fazer, Fazendo, Feito ✓]
+    + nome : str
+    + ordem : int
+    + conclui : bool
+    + {static} reordenar(projeto, ids : list)
+    + excluir()
   }
 
   class Comentario {
@@ -93,6 +96,10 @@ package "core.forms" {
   class EtiquetaForm <<ModelForm>> {
     + clean_nome() : str
   }
+  class EstadoForm <<ModelForm>> {
+    + clean_nome() : str
+    + save() : Estado
+  }
   class ComentarioForm <<ModelForm>> {
     + texto : str
     + clean_texto() : str
@@ -122,6 +129,7 @@ package "core" {
     + {static} tarefa_estado(request, pk, tarefa_pk)
     + {static} comentario_novo(request, pk, tarefa_pk)
     + {static} etiquetas(request, pk)
+    + {static} estados(request, pk)
   }
 }
 
@@ -133,7 +141,8 @@ Projeto "1" *-- "0..*" Tarefa : tarefas
 Tarefa "0..*" -- "0..1" Usuario : responsavel
 Tarefa "0..*" -- "0..*" Etiqueta : etiquetas
 Tarefa ..> Prioridade
-Tarefa ..> Estado
+Projeto "1" *-- "1..*" Estado : estados
+Tarefa "0..*" -- "1" Estado : estado
 Tarefa "1" *-- "0..*" Comentario : comentarios
 Comentario "0..*" -- "1" Usuario : autor
 
@@ -144,6 +153,7 @@ AdicionarMembroForm ..> Participacao : <<create>>
 TarefaForm ..> Tarefa
 EtiquetaForm ..> Etiqueta
 ComentarioForm ..> Comentario
+EstadoForm ..> Estado
 
 views ..> permissoes
 views ..> ProjetoForm
@@ -152,6 +162,7 @@ views ..> AdicionarMembroForm
 views ..> TarefaForm
 views ..> EtiquetaForm
 views ..> ComentarioForm
+views ..> EstadoForm
 views ..> Projeto
 views ..> Participacao
 permissoes ..> Participacao
